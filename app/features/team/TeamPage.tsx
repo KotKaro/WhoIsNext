@@ -5,6 +5,9 @@ import { text } from '../../text';
 import { HistoryCard } from './HistoryCard';
 import { PresenterCard } from './PresenterCard';
 import { QueueCard } from './QueueCard';
+import { ReleaseCard } from './ReleaseCard';
+import { ReleaseHistoryCard } from './ReleaseHistoryCard';
+import { ReleaseQueueCard } from './ReleaseQueueCard';
 import { ShareCard } from './ShareCard';
 
 export function TeamPage() {
@@ -24,8 +27,11 @@ export function TeamPage() {
       <section>
         {justCreated && share}
         <PresenterCard team={team.data} />
+        <ReleaseCard teamId={teamId} releases={team.data.releases} />
         <QueueCard teamId={teamId} team={team.data} />
+        <ReleaseQueueCard teamId={teamId} releases={team.data.releases} />
         <HistoryCard history={team.data.history} />
+        <ReleaseHistoryCard history={team.data.releases.history} />
         {!justCreated && share}
       </section>
     );

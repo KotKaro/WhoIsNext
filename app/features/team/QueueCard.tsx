@@ -47,6 +47,8 @@ export function QueueCard({ teamId, team }: QueueCardProps) {
         ? (
           <EditPeopleForm
             teamId={teamId}
+            queue="weekly"
+            legend={text.queue.editLegend}
             names={team.queue.map((person) => person.name)}
             onClose={() => setEditing(false)}
           />

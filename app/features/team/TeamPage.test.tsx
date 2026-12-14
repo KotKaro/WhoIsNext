@@ -1,8 +1,12 @@
 import { act, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { changePeopleElsewhere, createTeam, setToday, wednesdayOfWeek48 } from '../../test/fakeBackend';
+import {
+  changePeopleElsewhere, createTeam, recordReleaseElsewhere, setToday, wednesdayOfWeek48,
+} from '../../test/fakeBackend';
 import { renderApp } from '../../test/renderApp';
-import { nameInput, queueNames, typedNames } from '../../test/screens';
+import {
+  nameInput, presenterCard, queueNames, releaseCard, releaseQueueNames, typedNames,
+} from '../../test/screens';
 import { text } from '../../text';
 
 const weekInMilliseconds = 7 * 86_400_000;
@@ -24,7 +28,7 @@ describe('TeamPage', () => {
     renderApp(`/t/${teamId}`);
 
     expect(await screen.findByText(`This week · Week 48 · 23${shownDash}29 Nov`)).toBeInTheDocument();
-    expect(screen.getByText('Anna', { selector: 'p' })).toBeInTheDocument();
+    expect(within(presenterCard()).getByText('Anna', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getByText(`Next: Bartek · Week 49 · 30 Nov${shownDash}6 Dec`)).toBeInTheDocument();
     expect(document.title).toBe(text.presenter.documentTitle('Anna'));
     expect(screen.getByRole('textbox', { name: text.share.linkLabel })).toHaveValue(`http://localhost:3000/t/${teamId}`);
@@ -155,7 +159,7 @@ describe('TeamPage', () => {
     renderApp(`/t/${teamId}?created`);
 
     const hint = await screen.findByText(text.share.created);
-    const presenter = screen.getByText('Anna', { selector: 'p' });
+    const presenter = within(presenterCard()).getByText('Anna', { selector: 'p' });
     expect(hint.compareDocumentPosition(presenter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -170,5 +174,81 @@ describe('TeamPage', () => {
     });
 
     await vi.waitFor(async () => expect(await queueNames()).toEqual(['Bartek', 'Anna']));
+  });
+
+  it('TeamPage_TeamLoaded_ShowsWhoDoesTheNextReleaseAndNoReleasesYet', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek']);
+
+    renderApp(`/t/${teamId}`);
+
+    expect(await releaseQueueNames()).toEqual(['Anna', 'Bartek']);
+    expect(within(releaseCard()).getByText('Anna', { selector: 'p' })).toBeInTheDocument();
+    expect(within(releaseCard()).getByText(text.releases.after('Bartek'))).toBeInTheDocument();
+    expect(screen.getByText(text.releases.noneYet)).toBeInTheDocument();
+  });
+
+  it('TeamPage_ReleaseDoneConfirmed_NextPersonIsUpAndTheReleaseIsInHistory', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek', 'Celina']);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { user } = renderApp(`/t/${teamId}`);
+
+    await user.click(await screen.findByRole('button', { name: text.releases.done }));
+
+    expect(confirm).toHaveBeenCalledWith(text.releases.confirmDone('Anna', 'Bartek'));
+    expect(await within(releaseCard()).findByText('Bartek', { selector: 'p' })).toBeInTheDocument();
+    expect(await releaseQueueNames()).toEqual(['Bartek', 'Celina', 'Anna']);
+    const history = screen.getByRole('table', { name: text.releases.historyTitle });
+    expect(within(history).getAllByRole('row')[1]).toHaveTextContent('25 Nov 2026Anna');
+  });
+
+  it('TeamPage_ReleaseDoneCancelled_KeepsTheReleaseQueue', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek']);
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user } = renderApp(`/t/${teamId}`);
+
+    await user.click(await screen.findByRole('button', { name: text.releases.done }));
+
+    expect(await releaseQueueNames()).toEqual(['Anna', 'Bartek']);
+    expect(screen.getByText(text.releases.noneYet)).toBeInTheDocument();
+  });
+
+  it('TeamPage_ReleaseAlreadyRecordedElsewhere_ShowsWhyAndWhoIsNextNow', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek']);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { user } = renderApp(`/t/${teamId}`);
+    const released = await screen.findByRole('button', { name: text.releases.done });
+    await recordReleaseElsewhere(teamId, 'Anna');
+
+    await user.click(released);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The next release is Bartek\'s now.');
+    await vi.waitFor(async () => expect(await releaseQueueNames()).toEqual(['Bartek', 'Anna']));
+  });
+
+  it('TeamPage_MyTurnForTheNextReleaseConfirmed_SwapsWithWhoWasDueAndLeavesTheWeeklyQueue', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek', 'Celina']);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { user } = renderApp(`/t/${teamId}`);
+
+    await user.click(await screen.findByRole('button', { name: text.releases.myTurnLabel('Celina') }));
+
+    expect(confirm).toHaveBeenCalledWith(text.releases.confirmTurn('Celina', 'Anna'));
+    expect(await within(releaseCard()).findByText(text.releases.insteadOf('Anna'))).toBeInTheDocument();
+    expect(await releaseQueueNames()).toEqual(['Celina', 'Bartek', 'Anna']);
+    expect(await queueNames()).toEqual(['Anna', 'Bartek', 'Celina']);
+  });
+
+  it('TeamPage_ReleaseOrderEditedAndSaved_SavesTheOrderAndAddsNewcomersToTheWeeklyQueue', async () => {
+    const teamId = await createTeam(['Anna', 'Bartek', 'Celina']);
+    const { user } = renderApp(`/t/${teamId}`);
+    await user.click(await screen.findByRole('button', { name: text.releases.edit }));
+
+    await user.click(screen.getByRole('button', { name: text.people.moveUp('Celina') }));
+    await user.type(nameInput(-1), 'Dawid');
+    await user.click(screen.getByRole('button', { name: text.queue.save }));
+
+    await vi.waitFor(async () => expect(await releaseQueueNames()).toEqual(['Anna', 'Celina', 'Bartek', 'Dawid']));
+    expect(await queueNames()).toEqual(['Anna', 'Bartek', 'Celina', 'Dawid']);
+    expect(screen.queryByRole('group', { name: text.releases.editLegend })).not.toBeInTheDocument();
   });
 });

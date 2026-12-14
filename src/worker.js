@@ -1,8 +1,33 @@
-import { changeQueue, cleanNames, mondayOf, startTeam, takeTurn, todayIn, viewOf } from './rotation.js';
+import {
+  changeQueue,
+  changeReleaseOrder,
+  cleanNames,
+  mondayOf,
+  recordRelease,
+  startTeam,
+  takeReleaseTurn,
+  takeTurn,
+  todayIn,
+  viewOf,
+} from './rotation.js';
 
 const teamPagePath = /^\/t\/[A-Za-z0-9_-]{22}$/;
-const teamApiPath = /^\/api\/teams\/([A-Za-z0-9_-]{22})(\/presenter)?$/;
+const teamApiPath = /^\/api\/teams\/([A-Za-z0-9_-]{22})(?:\/(presenter|releases|releases\/next))?$/;
 const maxBodyLength = 10_000;
+
+// What each request to a team changes, by method and what follows the team id in the path.
+const changes = {
+  'PUT team': (request, team, { monday }) =>
+    withNames(request, (names) => ({ team: changeQueue(team, names, monday) })),
+  'PUT presenter': (request, team, { monday }) =>
+    withName(request, (name) => takeTurn(team, name, monday)),
+  'PUT releases': (request, team, { monday }) =>
+    withNames(request, (names) => ({ team: changeReleaseOrder(team, names, monday) })),
+  'PUT releases/next': (request, team) =>
+    withName(request, (name) => takeReleaseTurn(team, name)),
+  'POST releases': (request, team, { today }) =>
+    withName(request, (name) => recordRelease(team, name, today)),
+};
 
 export default {
   fetch: (request, env) => handle(request, env, new Date()),
@@ -11,7 +36,8 @@ export default {
 // Static files in public/ are served before the Worker runs; everything else comes here.
 export async function handle(request, env, now) {
   const url = new URL(request.url);
-  const monday = mondayOf(todayIn(env.TIME_ZONE ?? 'Europe/Warsaw', now));
+  const today = todayIn(env.TIME_ZONE ?? 'Europe/Warsaw', now);
+  const monday = mondayOf(today);
 
   if (request.method === 'GET' && teamPagePath.test(url.pathname)) {
     return env.ASSETS.fetch(new Request(new URL('/', url)));
@@ -33,9 +59,9 @@ export async function handle(request, env, now) {
     return json({ error: 'Not found.' }, 404);
   }
 
-  const [, id, presenter] = teamMatch;
-  const action = `${request.method} ${presenter ? 'presenter' : 'team'}`;
-  if (!['GET team', 'PUT team', 'PUT presenter'].includes(action)) {
+  const [, id, part = 'team'] = teamMatch;
+  const action = `${request.method} ${part}`;
+  if (action !== 'GET team' && !Object.hasOwn(changes, action)) {
     return json({ error: 'Not found.' }, 404);
   }
 
@@ -47,9 +73,7 @@ export async function handle(request, env, now) {
     return json({ id, ...viewOf(team, monday) });
   }
 
-  const { team: changed, problem } = action === 'PUT team'
-    ? await changeNames(request, team, monday)
-    : await takeTurnOf(request, team, monday);
+  const { team: changed, problem } = await changes[action](request, team, { today, monday });
   if (problem) {
     return json({ error: problem }, 400);
   }
@@ -59,12 +83,12 @@ export async function handle(request, env, now) {
   return json({ id, ...viewOf(changed, monday) });
 }
 
-async function changeNames(request, team, monday) {
+async function withNames(request, change) {
   const { names, problem } = await readNames(request);
-  return problem ? { problem } : { team: changeQueue(team, names, monday) };
+  return problem ? { problem } : change(names);
 }
 
-async function takeTurnOf(request, team, monday) {
+async function withName(request, change) {
   const { body, problem } = await readJson(request);
   if (problem) {
     return { problem };
@@ -72,7 +96,7 @@ async function takeTurnOf(request, team, monday) {
   if (typeof body?.name !== 'string' || body.name.trim() === '') {
     return { problem: 'Say whose turn it is.' };
   }
-  return takeTurn(team, body.name.trim(), monday);
+  return change(body.name.trim());
 }
 
 async function readNames(request) {

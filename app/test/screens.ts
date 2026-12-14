@@ -19,8 +19,16 @@ export async function typeNames(user: UserEvent, names: string[]) {
   }
 }
 
-export async function queueNames() {
-  const queue = await screen.findByRole('table', { name: text.queue.title });
+export async function queueNames(title = text.queue.title) {
+  const queue = await screen.findByRole('table', { name: title });
   return within(queue).getAllByRole('row').slice(1)
     .map((row) => within(row).getAllByRole('cell')[0]?.firstElementChild?.textContent);
 }
+
+export const releaseQueueNames = () => queueNames(text.releases.queueTitle);
+
+export const presenterCard = () => screen.getByRole('region', {
+  name: (name) => name.startsWith(text.presenter.thisWeek('')),
+});
+
+export const releaseCard = () => screen.getByRole('region', { name: text.releases.next });

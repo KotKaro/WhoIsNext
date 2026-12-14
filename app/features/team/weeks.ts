@@ -13,3 +13,6 @@ export function datesOf(week: Week, { withYear = false } = {}) {
 }
 
 export const weekLabel = (week: Week) => text.weeks.label(week.number, datesOf(week));
+
+// "25 Nov 2026".
+export const dayOf = (date: string) => fullDates.format(new Date(`${date}T00:00:00Z`));

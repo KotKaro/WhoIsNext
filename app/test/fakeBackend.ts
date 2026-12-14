@@ -53,3 +53,11 @@ export async function changePeopleElsewhere(teamId: string, names: string[]) {
     today,
   );
 }
+
+export async function recordReleaseElsewhere(teamId: string, name: string) {
+  await handle(
+    new Request(`http://localhost/api/teams/${teamId}/releases`, { method: 'POST', body: JSON.stringify({ name }) }),
+    environment,
+    today,
+  );
+}
