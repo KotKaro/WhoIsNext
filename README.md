@@ -1,6 +1,7 @@
 # Who is next
 
 Shows who presents at this week's meeting. Every Monday the next person in the queue takes over.
+The same people also take turns at releases, in a queue of their own that moves on with each release.
 One link per team, only names inside. Runs on Cloudflare Workers + KV, free tier.
 
 ## Use
@@ -12,6 +13,10 @@ One link per team, only names inside. Runs on Cloudflare Workers + KV, free tier
    Everyone with the link sees it; history shows "instead of".
 4. "Edit people": add, rename, remove or reorder people (drag ⠿ or use ↑ ↓). New people join at the end.
    Whoever is first after saving presents this week.
+5. Releases: "Next release" shows who does it. "Release done" once it is out: the next person is up and the
+   release goes into the release history. The release queue starts in the order the team was typed;
+   "My turn" and "Edit order" work as in the weekly queue. People added or removed in either queue are added
+   to or removed from the other one too.
 
 ## Code
 
@@ -51,4 +56,4 @@ After that, GitHub deploys:
 
 The week starts on Monday in `TIME_ZONE` (`wrangler.toml`, default `Europe/Warsaw`).
 
-Free tier: 100,000 requests and 1,000 KV writes a day. A new team or a queue edit is one write.
+Free tier: 100,000 requests and 1,000 KV writes a day. A new team, a queue edit or a release done is one write.

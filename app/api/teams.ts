@@ -23,20 +23,49 @@ export function useCreateTeam() {
   });
 }
 
-export function useChangePeople(teamId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (names: string[]) => callApi<TeamView>('PUT', `/api/teams/${teamId}`, { names }),
-    onSuccess: (team) => queryClient.setQueryData(teamKey(teamId), team),
-  });
+// Saving the people of one queue also adds and removes them in the other.
+export type PeopleQueue = 'weekly' | 'releases';
+
+export function useChangePeople(teamId: string, queue: PeopleQueue) {
+  const path = queue === 'weekly' ? `/api/teams/${teamId}` : `/api/teams/${teamId}/releases`;
+  return useTeamChange(teamId, (names: string[]) => callApi<TeamView>('PUT', path, { names }));
 }
 
 export function useTakeTurn(teamId: string) {
+  return useTeamChange(
+    teamId,
+    (name: string) => callApi<TeamView>('PUT', `/api/teams/${teamId}/presenter`, { name }),
+    { refreshOnError: true },
+  );
+}
+
+export function useTakeReleaseTurn(teamId: string) {
+  return useTeamChange(
+    teamId,
+    (name: string) => callApi<TeamView>('PUT', `/api/teams/${teamId}/releases/next`, { name }),
+    { refreshOnError: true },
+  );
+}
+
+// Says who released, so a release someone else already recorded is refused rather than counted twice.
+export function useRecordRelease(teamId: string) {
+  return useTeamChange(
+    teamId,
+    (name: string) => callApi<TeamView>('POST', `/api/teams/${teamId}/releases`, { name }),
+    { refreshOnError: true },
+  );
+}
+
+// `refreshOnError`: the queue may have changed under us, so a refusal shows what it is now.
+function useTeamChange<Input>(
+  teamId: string,
+  change: (input: Input) => Promise<TeamView>,
+  { refreshOnError = false } = {},
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => callApi<TeamView>('PUT', `/api/teams/${teamId}/presenter`, { name }),
+    mutationFn: change,
     onSuccess: (team) => queryClient.setQueryData(teamKey(teamId), team),
-    // The queue may have changed under us; show what it is now.
-    onError: () => queryClient.invalidateQueries({ queryKey: teamKey(teamId) }),
+    onError: () => (refreshOnError ? queryClient.invalidateQueries({ queryKey: teamKey(teamId) }) : undefined),
   });
 }

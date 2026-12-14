@@ -112,6 +112,77 @@ describe('worker', () => {
     assert.deepEqual(await response.json(), { error: '"Ewa" is not in the queue any more.' });
   });
 
+  it('POST /api/teams/{id}/releases records the release for everyone and the next person is up', async () => {
+    // Arrange
+    const environment = testEnvironment();
+    const id = await createTeam(environment, ['Anna', 'Bartek']);
+    await call(environment, mondayMorning, 'POST', `/api/teams/${id}/releases`, undefined, { name: 'Anna' });
+
+    // Act
+    const response = await call(environment, aWeekLater, 'GET', `/api/teams/${id}`);
+
+    // Assert
+    const { releases } = await response.json();
+    assert.deepEqual(releases.queue.map(({ name }) => name), ['Bartek', 'Anna']);
+    assert.deepEqual(releases.history, [{ date: '2026-11-23', name: 'Anna' }]);
+  });
+
+  it('POST /api/teams/{id}/releases a second time for the same person is refused with the reason', async () => {
+    // Arrange
+    const environment = testEnvironment();
+    const id = await createTeam(environment, ['Anna', 'Bartek']);
+    await call(environment, mondayMorning, 'POST', `/api/teams/${id}/releases`, undefined, { name: 'Anna' });
+
+    // Act
+    const response = await call(environment, mondayMorning, 'POST', `/api/teams/${id}/releases`, undefined, { name: 'Anna' });
+
+    // Assert
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'The next release is Bartek\'s now.' });
+  });
+
+  it('PUT /api/teams/{id}/releases saves the release order and adds newcomers to the weekly queue', async () => {
+    // Arrange
+    const environment = testEnvironment();
+    const id = await createTeam(environment, ['Anna', 'Bartek']);
+    await call(environment, mondayMorning, 'PUT', `/api/teams/${id}/releases`, ['Celina', 'Bartek', 'Anna']);
+
+    // Act
+    const response = await call(environment, mondayMorning, 'GET', `/api/teams/${id}`);
+
+    // Assert
+    const body = await response.json();
+    assert.deepEqual(body.releases.queue.map(({ name }) => name), ['Celina', 'Bartek', 'Anna']);
+    assert.deepEqual(body.queue.map(({ name }) => name), ['Anna', 'Bartek', 'Celina']);
+  });
+
+  it('PUT /api/teams/{id}/releases/next makes that person do the next release for everyone', async () => {
+    // Arrange
+    const environment = testEnvironment();
+    const id = await createTeam(environment, ['Anna', 'Bartek', 'Celina']);
+    await call(environment, mondayMorning, 'PUT', `/api/teams/${id}/releases/next`, undefined, { name: 'Celina' });
+
+    // Act
+    const response = await call(environment, mondayMorning, 'GET', `/api/teams/${id}`);
+
+    // Assert
+    const { releases } = await response.json();
+    assert.deepEqual(releases.queue.map(({ name }) => name), ['Celina', 'Bartek', 'Anna']);
+    assert.equal(releases.insteadOf, 'Anna');
+  });
+
+  it('GET /api/teams/{id}/releases is not a route', async () => {
+    // Arrange
+    const environment = testEnvironment();
+    const id = await createTeam(environment, ['Anna']);
+
+    // Act
+    const response = await call(environment, mondayMorning, 'GET', `/api/teams/${id}/releases`);
+
+    // Assert
+    assert.equal(response.status, 404);
+  });
+
   it('GET /api/teams/{id}/presenter is not a route', async () => {
     // Arrange
     const environment = testEnvironment();

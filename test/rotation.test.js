@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  changeQueue, cleanNames, mondayOf, startTeam, takeTurn, todayIn, viewOf, weekOf,
+  changeQueue,
+  changeReleaseOrder,
+  cleanNames,
+  mondayOf,
+  recordRelease,
+  startTeam,
+  takeReleaseTurn,
+  takeTurn,
+  todayIn,
+  viewOf,
+  weekOf,
 } from '../src/rotation.js';
+
+const releaseNames = (team) => viewOf(team, '2026-11-23').releases.queue.map(({ name }) => name);
 
 describe('mondayOf', () => {
   it('Sunday belongs to the week that started the Monday before', () => {
@@ -214,6 +226,172 @@ describe('takeTurn', () => {
 
     // Assert
     assert.deepEqual(result, { problem: '"Celina" is not in the queue any more.' });
+  });
+});
+
+describe('releases', () => {
+  it('new team: the release order starts as the team was typed, and the weeks going by leave it alone', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-02');
+
+    // Act
+    const view = viewOf(team, '2026-11-23');
+
+    // Assert
+    assert.deepEqual(view.releases, {
+      queue: [{ name: 'Anna', turns: 0 }, { name: 'Bartek', turns: 0 }, { name: 'Celina', turns: 0 }],
+      history: [],
+    });
+  });
+
+  it('a team made before releases starts them in the order its queue was last saved', () => {
+    // Arrange
+    const team = { queues: [{ from: '2026-11-02', names: ['Anna', 'Bartek'] }, { from: '2026-11-16', names: ['Celina', 'Anna'] }] };
+
+    // Act
+    const names = releaseNames(team);
+
+    // Assert
+    assert.deepEqual(names, ['Celina', 'Anna']);
+  });
+
+  it('a release done moves the order on and is counted for who released', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-23');
+
+    // Act
+    const { team: released } = recordRelease(team, 'Anna', '2026-11-25');
+
+    // Assert
+    const { releases } = viewOf(released, '2026-11-23');
+    assert.deepEqual(releases.queue, [
+      { name: 'Bartek', turns: 0 }, { name: 'Celina', turns: 0 }, { name: 'Anna', turns: 1 },
+    ]);
+    assert.deepEqual(releases.history, [{ date: '2026-11-25', name: 'Anna' }]);
+  });
+
+  it('history lists releases newest first', () => {
+    // Arrange
+    const { team: first } = recordRelease(startTeam(['Anna', 'Bartek'], '2026-11-23'), 'Anna', '2026-11-24');
+
+    // Act
+    const { team: second } = recordRelease(first, 'Bartek', '2026-11-26');
+
+    // Assert
+    assert.deepEqual(viewOf(second, '2026-11-23').releases.history.map(({ name }) => name), ['Bartek', 'Anna']);
+  });
+
+  it('a release said to be done by someone who is not next is refused, so it is not recorded twice', () => {
+    // Arrange
+    const { team } = recordRelease(startTeam(['Anna', 'Bartek'], '2026-11-23'), 'Anna', '2026-11-25');
+
+    // Act
+    const result = recordRelease(team, 'Anna', '2026-11-25');
+
+    // Assert
+    assert.deepEqual(result, { problem: 'The next release is Bartek\'s now.' });
+  });
+
+  it('taking the next release swaps with whoever was due, and the release says instead of whom', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina', 'Dawid'], '2026-11-23');
+    const { team: taken } = takeReleaseTurn(team, 'Celina');
+
+    // Act
+    const { team: released } = recordRelease(taken, 'Celina', '2026-11-25');
+
+    // Assert
+    assert.equal(viewOf(taken, '2026-11-23').releases.insteadOf, 'Anna');
+    assert.deepEqual(releaseNames(released), ['Bartek', 'Anna', 'Dawid', 'Celina']);
+    assert.deepEqual(viewOf(released, '2026-11-23').releases.history, [
+      { date: '2026-11-25', name: 'Celina', insteadOf: 'Anna' },
+    ]);
+  });
+
+  it('taking the next release leaves the weekly queue alone', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-23');
+
+    // Act
+    const { team: taken } = takeReleaseTurn(team, 'Celina');
+
+    // Assert
+    assert.equal(taken.queues, team.queues);
+  });
+
+  it('the person already doing the next release changes nothing', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek'], '2026-11-23');
+
+    // Act
+    const result = takeReleaseTurn(team, 'Anna');
+
+    // Assert
+    assert.equal(result.team, team);
+  });
+
+  it('someone no longer in the team cannot take the next release', () => {
+    // Act
+    const result = takeReleaseTurn(startTeam(['Anna', 'Bartek'], '2026-11-23'), 'Celina');
+
+    // Assert
+    assert.deepEqual(result, { problem: '"Celina" is not in the queue any more.' });
+  });
+
+  it('a new release order leaves the weekly queue alone while the people stay the same', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-23');
+
+    // Act
+    const changed = changeReleaseOrder(team, ['Celina', 'Anna', 'Bartek'], '2026-11-23');
+
+    // Assert
+    assert.deepEqual(releaseNames(changed), ['Celina', 'Anna', 'Bartek']);
+    assert.equal(changed.queues, team.queues);
+  });
+
+  it('people added to the release order join the end of the weekly queue, people removed leave it', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-16');
+
+    // Act
+    const changed = changeReleaseOrder(team, ['Dawid', 'Celina', 'Anna'], '2026-11-23');
+
+    // Assert
+    assert.deepEqual(viewOf(changed, '2026-11-23').queue.map(({ name }) => name), ['Celina', 'Anna', 'Dawid']);
+  });
+
+  it('people added to the weekly queue join the end of the release order, people removed leave it', () => {
+    // Arrange
+    const team = changeReleaseOrder(startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-23'), ['Celina', 'Bartek', 'Anna'], '2026-11-23');
+
+    // Act
+    const changed = changeQueue(team, ['Anna', 'Dawid', 'Celina'], '2026-11-23');
+
+    // Assert
+    assert.deepEqual(releaseNames(changed), ['Celina', 'Anna', 'Dawid']);
+  });
+
+  it('reordering the weekly queue leaves the release order alone', () => {
+    // Arrange
+    const team = startTeam(['Anna', 'Bartek', 'Celina'], '2026-11-23');
+
+    // Act
+    const changed = changeQueue(team, ['Celina', 'Bartek', 'Anna'], '2026-11-23');
+
+    // Assert
+    assert.deepEqual(releaseNames(changed), ['Anna', 'Bartek', 'Celina']);
+  });
+
+  it('a team made before releases keeps its release order once the weekly queue changes', () => {
+    // Arrange
+    const team = { queues: [{ from: '2026-11-16', names: ['Anna', 'Bartek', 'Celina'] }] };
+
+    // Act
+    const changed = changeQueue(team, ['Bartek', 'Celina', 'Anna'], '2026-11-23');
+
+    // Assert
+    assert.deepEqual(releaseNames(changed), ['Anna', 'Bartek', 'Celina']);
   });
 });
 
